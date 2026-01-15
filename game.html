@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Automaksu mäng</title>
+    <script src="analytics.js"></script>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="shortcut icon" href="favicon.ico">
+</head>
+<body>
+    <div class="container">
+        
+        <a href="/" class="back-link" onclick="exitToMenu(); return false;">🏠 Menüüsse</a>
+        <h1>🎮 Automaksude äraarvamise mäng</h1>
+
+        <div id="start-screen" class="start-screen">
+            <h2>Vali raskusaste</h2>
+            <p>Mitu autot on valikus?</p>
+            
+            <div class="difficulty-buttons">
+                <button onclick="startGame(2)" class="btn-level easy">
+                    <span>🙂</span> Lihtne (2 valikut)
+                </button>
+                <button onclick="startGame(3)" class="btn-level medium">
+                    <span>🤔</span> Keskmine (3 valikut)
+                </button>
+                <button onclick="startGame(4)" class="btn-level hard">
+                    <span>🤯</span> Raske (4 valikut)
+                </button>
+            </div>
+        </div>
+        
+        <div id="game-wrapper" class="hidden">
+            <div class="score-container">
+                <div class="score">Punktid: <span id="score">0</span></div>
+                <button onclick="restartGame()" class="reset-button">Alusta nullist</button>
+            </div>
+
+            <div class="target-info">
+                <h2>🎯 Millise auto maksud need on?</h2>
+                <div id="target-taxes"></div>
+            </div>
+
+            <div id="cars-container" class="cars-grid"></div>
+        </div>
+
+    </div>
+
+    <script src="game.js"></script>
+</body>
+</html>
