@@ -1,65 +1,131 @@
-let currentCorrectIndex = 0;
-let canGuess = true;
-let currentDifficulty = 3;
+// Game state management
+const GameState = {
+    currentCorrectIndex: 0,
+    canGuess: true,
+    currentDifficulty: 3,
+    gameData: null
+};
 
-function getScore() {
-    return parseInt(localStorage.getItem('gameScore')) || 0;
-}
-
-function setScore(newScore) {
-    localStorage.setItem('gameScore', newScore);
-    document.getElementById('score').textContent = newScore;
-}
-
-function updateScore(change) {
-    const currentScore = getScore();
-    setScore(currentScore + change);
-}
-
-function formatNumber(num) {
-    return Number(num).toLocaleString('et-EE', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
-    });
-}
-
-// --- MÄNGU JUHTIMINE ---
-
-function startGame(difficulty) {
-    currentDifficulty = difficulty;
-    document.getElementById('start-screen').classList.add('hidden');
-    document.getElementById('game-wrapper').classList.remove('hidden');
+// Score management with session storage fallback
+const ScoreManager = {
+    get() {
+        try {
+            return parseInt(sessionStorage.getItem('gameScore')) || 0;
+        } catch {
+            return 0;
+        }
+    },
     
-    setScore(0);
-    loadNewRound();
-}
-
-// UUS: See funktsioon on nupu "Alusta nullist" jaoks
-// Nullib skoori ja laeb uued autod, aga EI vii menüüsse
-function restartGame() {
-    setScore(0);
-    loadNewRound();
-}
-
-// UUS: See funktsioon on nupu "Menüüsse" jaoks
-// Nullib skoori ja viib tagasi raskusastme valikusse
-function exitToMenu() {
-    setScore(0);
-    document.getElementById('game-wrapper').classList.add('hidden');
-    document.getElementById('start-screen').classList.remove('hidden');
+    set(score) {
+        try {
+            sessionStorage.setItem('gameScore', score);
+        } catch (e) {
+            console.warn('Unable to save score:', e);
+        }
+        this.display(score);
+    },
     
-    const existingButton = document.querySelector('.continue-button-container');
-    if (existingButton) existingButton.remove();
-}
+    update(change) {
+        this.set(this.get() + change);
+    },
+    
+    display(score) {
+        const el = document.getElementById('score');
+        if (el) {
+            el.textContent = score;
+            // Add animation on score change
+            el.classList.remove('score-change');
+            void el.offsetWidth; // Trigger reflow
+            el.classList.add('score-change');
+        }
+    },
+    
+    reset() {
+        this.set(0);
+    }
+};
 
-// --- HTML GENEREERIMINE ---
+// Utility functions
+const Utils = {
+    formatNumber(num) {
+        return Number(num).toLocaleString('et-EE', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        });
+    },
+    
+    debounce(func, wait) {
+        let timeout;
+        return function executedFunction(...args) {
+            clearTimeout(timeout);
+            timeout = setTimeout(() => func(...args), wait);
+        };
+    },
+    
+    smoothScroll(element, options = {}) {
+        element?.scrollIntoView({ 
+            behavior: 'smooth', 
+            block: 'center',
+            ...options 
+        });
+    }
+};
 
+// UI Management
+const UI = {
+    show(elementId) {
+        document.getElementById(elementId)?.classList.remove('hidden');
+    },
+    
+    hide(elementId) {
+        document.getElementById(elementId)?.classList.add('hidden');
+    },
+    
+    setContent(elementId, content) {
+        const el = document.getElementById(elementId);
+        if (el) el.innerHTML = content;
+    },
+    
+    showLoading(containerId) {
+        this.setContent(containerId, `
+            <div style="text-align: center; padding: 40px; width: 100%; grid-column: 1 / -1;">
+                <div class="spinner"></div>
+                <div style="margin-top: 20px; color: #666; font-size: 0.9rem;">
+                    Laen uut vooru...
+                </div>
+            </div>
+        `);
+    },
+    
+    showError(containerId, message) {
+        this.setContent(containerId, `
+            <div class="error-message">
+                <strong>⚠️ Viga:</strong> ${message}<br>
+                <button onclick="loadNewRound()" class="retry-button">Proovi uuesti</button>
+            </div>
+        `);
+    },
+    
+    removeContinueButton() {
+        document.querySelector('.continue-button-container')?.remove();
+    }
+};
+
+// Card creation
 function createCarCard(car, index) {
+    const emoji = {
+        'Sedaan': '🚗',
+        'Universaal': '🚙',
+        'Maastur': '🚙',
+        'Hatchback': '🚗',
+        'Kupee': '🏎️'
+    }[car.kere_nimetus] || '🚗';
+    
     return `
-        <div class="card" onclick="makeGuess(${index})">
+        <div class="card" onclick="makeGuess(${index})" role="button" tabindex="0" aria-label="Vali ${car.mark} ${car.mudel}">
             <div class="card-body">
                 <h5 class="card-title">
-                    🚗 ${car.mark} ${car.mudel}
+                    ${emoji} ${car.mark} ${car.mudel}
                     <span class="feedback-container"></span>
                 </h5>
                 <p class="card-text">
@@ -68,7 +134,8 @@ function createCarCard(car, index) {
                     <strong>🔧 Mootor:</strong> ${car.mootori_maht} cm³<br>
                     <strong>⛽ Kütus:</strong> ${car.kytuse_tyyp}<br>
                     <strong>⚖️ Täismass:</strong> ${car.taismass} kg<br>
-                    <strong>🏷️ Kere:</strong> ${car.kere_nimetus}
+                    <strong>🏷️ Kere:</strong> ${car.kere_nimetus}<br>
+                    <strong>🌍 CO₂:</strong> ${car.co2} g/km
                 </p>
                 <div class="car-taxes hidden">
                     <strong>💰 Aastamaks:</strong> <span class="annual-tax"></span> €<br>
@@ -79,98 +146,160 @@ function createCarCard(car, index) {
     `;
 }
 
-// --- SERVERI PÄRING ---
-
-function loadNewRound() {
-    canGuess = true;
-    const container = document.getElementById('cars-container');
-    const taxesContainer = document.getElementById('target-taxes');
-    
-    const existingButton = document.querySelector('.continue-button-container');
-    if (existingButton) existingButton.remove();
-    
-    container.innerHTML = `
-        <div style="text-align: center; padding: 40px; width: 100%; grid-column: 1 / -1;">
-            <div class="spinner"></div>
-            <div style="margin-top: 20px; color: #666; font-size: 0.9rem;">Laen uut vooru...</div>
-        </div>
-    `;
-    taxesContainer.innerHTML = '';
-
-    fetch(`/data.php?count=${currentDifficulty}`)
-        .then(response => response.json())
-        .then(data => {
-            if (data.error) throw new Error(data.error);
-            
-            setTimeout(() => {
-                if (!data.target || !data.cars) throw new Error('Vigased andmed serverist');
-
-                window.gameData = data;
-                currentCorrectIndex = data.correctIndex;
-                
-                taxesContainer.innerHTML = `
-                    Aastamaks: <strong>${formatNumber(data.target.aastamaks)} €</strong><br>
-                    Registreerimistasu: <strong>${formatNumber(data.target.registreerimistasu)} €</strong>
-                `;
-
-                container.innerHTML = data.cars.map((car, index) => 
-                    createCarCard(car, index)
-                ).join('');
-            }, 400);
-        })
-        .catch(error => {
-            console.error('Viga:', error);
-            container.innerHTML = `<div class="error warning">Viga: ${error.message}</div>`;
-        });
+// Game control functions
+function startGame(difficulty) {
+    GameState.currentDifficulty = difficulty;
+    UI.hide('start-screen');
+    UI.show('game-wrapper');
+    ScoreManager.reset();
+    loadNewRound();
 }
 
-// --- MÄNGU LOOGIKA ---
+function restartGame() {
+    ScoreManager.reset();
+    loadNewRound();
+}
 
-async function makeGuess(index) {
-    if (!canGuess) return;
-    canGuess = false;
+function exitToMenu() {
+    ScoreManager.reset();
+    UI.hide('game-wrapper');
+    UI.show('start-screen');
+    UI.removeContinueButton();
+}
 
-    const cards = document.querySelectorAll('.card');
-    const correctCard = cards[currentCorrectIndex];
-    const selectedCard = cards[index];
+// Load new game round
+async function loadNewRound() {
+    GameState.canGuess = true;
+    UI.removeContinueButton();
+    UI.showLoading('cars-container');
+    UI.setContent('target-taxes', '');
     
+    try {
+        const response = await fetch(`/data.php?count=${GameState.currentDifficulty}`);
+        
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
+        const data = await response.json();
+        
+        if (data.error) {
+            throw new Error(data.error);
+        }
+        
+        if (!data.target || !data.cars) {
+            throw new Error('Vigased andmed serverist');
+        }
+        
+        // Small delay for better UX
+        await new Promise(resolve => setTimeout(resolve, 400));
+        
+        GameState.gameData = data;
+        GameState.currentCorrectIndex = data.correctIndex;
+        
+        // Display target taxes
+        UI.setContent('target-taxes', `
+            <div class="tax-display">
+                <div>Aastamaks: <strong>${Utils.formatNumber(data.target.aastamaks)} €</strong></div>
+                <div>Registreerimistasu: <strong>${Utils.formatNumber(data.target.registreerimistasu)} €</strong></div>
+            </div>
+        `);
+        
+        // Display cars
+        const cardsHTML = data.cars.map((car, index) => createCarCard(car, index)).join('');
+        UI.setContent('cars-container', cardsHTML);
+        
+        // Add keyboard support
+        addKeyboardSupport();
+        
+    } catch (error) {
+        console.error('Viga andmete laadimisel:', error);
+        UI.showError('cars-container', error.message);
+    }
+}
+
+// Handle guess
+async function makeGuess(index) {
+    if (!GameState.canGuess) return;
+    GameState.canGuess = false;
+    
+    const cards = document.querySelectorAll('.card');
+    const correctCard = cards[GameState.currentCorrectIndex];
+    const selectedCard = cards[index];
+    const isCorrect = index === GameState.currentCorrectIndex;
+    
+    // Mark correct card
     correctCard.classList.add('correct');
     
+    // Add feedback
     const feedbackText = document.createElement('span');
-    feedbackText.className = 'feedback-text ' + (index === currentCorrectIndex ? 'correct' : 'incorrect');
-    feedbackText.textContent = index === currentCorrectIndex ? ' ÕIGE!' : ' VALE!';
-    
+    feedbackText.className = `feedback-text ${isCorrect ? 'correct' : 'incorrect'}`;
+    feedbackText.textContent = isCorrect ? ' ✓ ÕIGE!' : ' ✗ VALE!';
     selectedCard.querySelector('.feedback-container').appendChild(feedbackText);
     
-    if (index !== currentCorrectIndex) {
+    // Mark incorrect card if wrong
+    if (!isCorrect) {
         selectedCard.classList.add('incorrect');
-        updateScore(-1);
-    } else {
-        updateScore(1);
+        // Add shake animation
+        selectedCard.classList.add('shake');
+        setTimeout(() => selectedCard.classList.remove('shake'), 500);
     }
-
+    
+    // Update score with animation
+    ScoreManager.update(isCorrect ? 1 : -1);
+    
+    // Reveal all car taxes
     cards.forEach((card, cardIndex) => {
         const cardTaxes = card.querySelector('.car-taxes');
-        cardTaxes.classList.remove('hidden');
+        const carData = GameState.gameData.cars[cardIndex];
         
-        const carData = window.gameData.cars[cardIndex];
-        cardTaxes.querySelector('.annual-tax').textContent = formatNumber(carData.aastamaks);
-        cardTaxes.querySelector('.registration-fee').textContent = formatNumber(carData.registreerimistasu);
+        cardTaxes.querySelector('.annual-tax').textContent = Utils.formatNumber(carData.aastamaks);
+        cardTaxes.querySelector('.registration-fee').textContent = Utils.formatNumber(carData.registreerimistasu);
+        
+        // Stagger the reveal animation
+        setTimeout(() => {
+            cardTaxes.classList.remove('hidden');
+            cardTaxes.classList.add('reveal');
+        }, cardIndex * 100);
     });
     
-    const continueButton = document.createElement('button');
-    continueButton.textContent = 'Jätka järgmise vooruga';
-    continueButton.className = 'continue-button';
-    continueButton.onclick = loadNewRound;
-    
-    const buttonContainer = document.createElement('div');
-    buttonContainer.className = 'continue-button-container';
-    buttonContainer.appendChild(continueButton);
-    
-    document.getElementById('cars-container').after(buttonContainer);
-    buttonContainer.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // Add continue button after short delay
+    setTimeout(() => {
+        const buttonContainer = document.createElement('div');
+        buttonContainer.className = 'continue-button-container';
+        buttonContainer.innerHTML = `
+            <button onclick="loadNewRound()" class="continue-button">
+                Jätka järgmise vooruga →
+            </button>
+        `;
+        
+        document.getElementById('cars-container').after(buttonContainer);
+        Utils.smoothScroll(buttonContainer);
+    }, 800);
 }
 
+// Keyboard navigation support
+function addKeyboardSupport() {
+    document.querySelectorAll('.card').forEach((card, index) => {
+        card.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                makeGuess(index);
+            }
+        });
+    });
+}
+
+// Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
-    document.getElementById('score').textContent = getScore();
+    ScoreManager.display(ScoreManager.get());
+    
+    // Add keyboard shortcuts for difficulty selection
+    document.addEventListener('keydown', (e) => {
+        if (document.getElementById('start-screen').classList.contains('hidden')) return;
+        
+        if (e.key === '1' || e.key === '2') startGame(2);
+        else if (e.key === '3') startGame(3);
+        else if (e.key === '4') startGame(4);
+    });
 });
